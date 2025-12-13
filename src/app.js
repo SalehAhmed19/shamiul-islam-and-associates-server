@@ -3,6 +3,7 @@ const cors = require("cors");
 const dotenv = require("dotenv");
 const mongoose = require("mongoose");
 const connectDB = require("./config/db");
+const Blog = require("./models/Blog");
 const app = express();
 dotenv.config();
 
@@ -21,10 +22,24 @@ app.get("/", (req, res) => {
 // Start the server
 const PORT = process.env.PORT || 4000;
 
+async function run() {
+  try {
+    // 
+    // get blogs
+    app.use("/api/blogs", require("./controllers/blogsController"));
+    
+  } finally {
+    // Ensures that the client will close when you finish/error
+    // await client.close();
+  }
+}
+run().catch(console.dir);
+
 // test
 app.get("/", async(req, res)=>{
     res.send("Hello from the server!")
 })
+
 
 app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
