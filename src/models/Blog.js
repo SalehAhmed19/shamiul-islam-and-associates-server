@@ -5,8 +5,8 @@ const blogSchema = new mongoose.Schema(
    
     id: { 
       type: Number, // changed to Number to match your data (id: 1, id: 2)
-      required: true, 
-      unique: true 
+      // required: true, 
+      // unique: true 
     },
 
     title: {

@@ -11,5 +11,9 @@ router.get("/:id", async(req, res) => {
     const blog = await Blog.findById({_id:req.params.id})
     res.json(blog)
 })
+router.post("/create-blog", async(req, res) => {
+    const blog = await Blog.create(req.body)
+    res.json(blog)
+})
 
 module.exports = router
