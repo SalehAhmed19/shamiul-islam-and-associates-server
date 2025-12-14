@@ -7,12 +7,20 @@ router.get("/", async(req, res) => {
     res.json(blogs)
 })
 router.get("/:id", async(req, res) => {
-    console.log("HHI", req.params.id)
     const blog = await Blog.findById({_id:req.params.id})
     res.json(blog)
 })
 router.post("/create-blog", async(req, res) => {
     const blog = await Blog.create(req.body)
+    res.json(blog)
+})
+router.put("/update-blog/:id", async(req, res) => {
+    console.log("id for edit", req.params.id)
+    const blog = await Blog.findByIdAndUpdate(req.params.id, req.body)
+    res.json(blog)
+})
+router.delete("/delete-blog/:id", async(req, res) => {
+    const blog = await Blog.findByIdAndDelete(req.params.id)
     res.json(blog)
 })
 
