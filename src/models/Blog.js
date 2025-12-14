@@ -36,9 +36,9 @@ const blogSchema = new mongoose.Schema(
       required: false
     },
 
-    excerpt: {
+    relatedVideoLink: {
       type: String,
-      required: true,
+      required: false,
       maxLength: 300
     },
 
