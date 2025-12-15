@@ -44,3 +44,6 @@ app.get("/", async(req, res)=>{
 app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
 });
+
+// Vercel-এর জন্য এই লাইনটি খুবই গুরুত্বপূর্ণ
+module.exports = app;
