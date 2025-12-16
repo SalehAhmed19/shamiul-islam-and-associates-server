@@ -28,6 +28,9 @@ async function run() {
     // get blogs
     app.use("/api/blogs", require("./controllers/blogsController"));
     
+    // get associates
+    app.use("/api/associates", require("./controllers/associatesController"));
+    
   } finally {
     // Ensures that the client will close when you finish/error
     // await client.close();
