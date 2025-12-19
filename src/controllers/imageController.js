@@ -17,3 +17,5 @@ router.delete('/delete-image', async (req, res) => {
     res.status(500).json({ error: "Deletion failed" });
   }
 });
+
+export default router;
