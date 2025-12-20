@@ -88,24 +88,24 @@ const allowedOrigins = [
   process.env.LOCAL_FRONTEND_URL || 'http://localhost:5173', 
 ];
 
-// app.use(cors({
-//   origin: function (origin, callback) {
-//     // Postman বা Server-to-server রিকোয়েস্টে origin থাকে না
-//     if (!origin) return callback(null, true);
+app.use(cors({
+  origin: function (origin, callback) {
+    // Postman বা Server-to-server রিকোয়েস্টে origin থাকে না
+    if (!origin) return callback(null, true);
     
-//     if (allowedOrigins.indexOf(origin) !== -1 || allowedOrigins.includes(origin)) {
-//       callback(null, true);
-//     } else {
-//       console.log("Blocked by CORS from Origin:", origin); // এটি আপনাকে ডিব্যাগ করতে সাহায্য করবে
-//       callback(new Error('Not allowed by CORS'));
-//     }
-//   },
-//   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-//   credentials: true
-// }));
+    if (allowedOrigins.indexOf(origin) !== -1 || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      console.log("Blocked by CORS from Origin:", origin); // এটি আপনাকে ডিব্যাগ করতে সাহায্য করবে
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  credentials: true
+}));
 
 // Middleware
-app.use(cors({ origin: '*' }));
+// app.use(cors({ origin: '*' }));
 
 app.use(express.json());
 
