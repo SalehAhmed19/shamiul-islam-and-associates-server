@@ -30,9 +30,6 @@ async function run() {
     
     // get associates
     app.use("/api/associates", require("./controllers/associatesController"));
-
-    // delete images
-    app.use("/api/images", require("./controllers/imageController"));
     
   } finally {
     // Ensures that the client will close when you finish/error
