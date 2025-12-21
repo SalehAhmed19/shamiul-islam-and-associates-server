@@ -32,8 +32,14 @@ const blogSchema = new mongoose.Schema(
     },
 
     image: {
-      type: String,
-      required: false
+      url: {
+        type: String,
+        required: false
+      },
+      public_id: {
+        type: String,
+        required: false
+      }
     },
 
     relatedVideoLink: {
