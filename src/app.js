@@ -16,7 +16,9 @@ connectDB();
 // CORS Configuration
 const allowedOrigins = [
   process.env.PRODUCTION_FRONTEND_URL, // Render Dashboard এ এটি অবশ্যই সেট করবেন
-  process.env.LOCAL_FRONTEND_URL || 'http://localhost:5173', 
+  process.env.LOCAL_FRONTEND_URL || 'http://localhost:5173',
+  "https://advprince.com",      // আপনার নতুন ডোমেইন
+  "https://www.advprince.com"   // www সহ ভার্সন (নিরাপত্তার জন্য রাখা ভালো)
 ];
 
 app.use(cors({
