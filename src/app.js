@@ -51,6 +51,7 @@ app.get("/", (req, res) => {
 // ২. কন্ট্রোলারগুলো এখানে ইমপোর্ট করুন (async run ফাংশনের বাইরে রাখা ভালো)
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
+app.use("/api", require("./controllers/socialShareController"));
 
 // Start the server
 const PORT = process.env.PORT || 4000;
