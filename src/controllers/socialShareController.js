@@ -6,6 +6,8 @@ const router = express.Router();
 router.get('/share/blog/:idOrSlug', async (req, res) => {
   try {
     const param = req.params.idOrSlug;
+    console.log("Searching for:", param); // লগ চেক করার জন্য
+
     let blog;
 
     // ১. প্রথমে ID দিয়ে চেক (WhatsApp/LinkedIn এর জন্য)
@@ -22,50 +24,42 @@ router.get('/share/blog/:idOrSlug', async (req, res) => {
              decodedParam = param;
         }
 
-        // 🧠 সুপার স্মার্ট সার্চ লজিক:
-        // আমরা সম্ভাব্য সব ফরম্যাট দিয়ে খুঁজব যাতে মিস না হয়
+        // 🧠 সুপার স্মার্ট সার্চ: ৪ ভাবে খুঁজব যাতে মিস না হয়
         blog = await Blog.findOne({
             $or: [
-                { slug: param },                     // ১. হুবহু যা এসেছে
-                { slug: decodedParam },              // ২. ডিকোড করা বাংলা
-                { slug: decodedParam.replace(/\s+/g, '-') }, // ৩. স্পেস থাকলে হাইফেন দিয়ে চেক
-                { slug: param.replace(/%20/g, '-') } // ৪. %20 থাকলে হাইফেন দিয়ে চেক
+                { slug: param },                     // ১. হুবহু যা URL এ এসেছে
+                { slug: decodedParam },              // ২. বাংলা ডিকোড করার পর
+                { slug: decodedParam.replace(/\s+/g, '-') }, // ৩. স্পেস থাকলে হাইফেন দিয়ে
+                { slug: decodedParam.trim() }        // ৪. আগে পিছে স্পেস থাকলে ফেলে দিয়ে
             ]
         });
     }
 
-    // ৩. যদি তবুও না পাওয়া যায় (তখনই কেবল হোমপেইজ দেখাবে)
+    // ৩. যদি ব্লগ না পাওয়া যায় (তখনই কেবল Home Page দেখাবে)
     if (!blog) {
-        console.log("❌ Blog really not found for:", param);
+        console.log("❌ Blog Not Found. Sending 404.");
         return res.status(404).send("Blog Not Found");
     }
 
-    // ৪. ডাটা প্রসেসিং
+    // ৪. বাকি সব লজিক
     const title = blog.title;
     const description = blog.content
         ? blog.content.substring(0, 150).replace(/<[^>]*>?/gm, '').trim()
         : "Read this blog on Advocate Shamiul Islam's website.";
 
-    // ৫. ইমেজ প্রসেসিং (ফেসবুক ও হোয়াটসঅ্যাপ আলাদা)
-    let image = "https://i.ibb.co/CKZXsVd5/image.png"; 
-    
-    if (blog.image && blog.image.url) image = blog.image.url;
-    else if (typeof blog.image === 'string') image = blog.image;
+    let image = blog.image?.url || "https://i.ibb.co/CKZXsVd5/image.png"; 
 
-    // Facebook এর জন্য অরিজিনাল ছবিই থাকুক (রিস্ক ফ্রি)
-    let facebookImage = image;
-
-    // WhatsApp এর জন্য অপটিমাইজড ছবি
-    let whatsappImage = image;
-    if (image.includes("cloudinary.com")) {
-        // সাইজ কমিয়ে দিলাম
-        whatsappImage = image.replace("/upload/", "/upload/w_800,c_fill,q_auto,f_jpg/");
+    // ৫. Facebook এর জন্য অরিজিনাল ছবিই যাবে
+    // WhatsApp এর জন্য অপটিমাইজড ছবি যাবে (আইডি লিংকে হিট করলে)
+    let finalImage = image;
+    if (mongoose.Types.ObjectId.isValid(param) && image.includes("cloudinary.com")) {
+        // শুধুমাত্র WhatsApp (ID Link) এর জন্য সাইজ ছোট হবে
+        finalImage = image.replace("/upload/", "/upload/w_600,h_315,c_fill,q_auto,f_jpg/");
     }
 
     const targetLink = blog.slug ? blog.slug : blog._id;
     const frontendUrl = `https://www.advprince.com/blogs/${targetLink}`;
 
-    // ৬. HTML রিটার্ন
     const html = `<!DOCTYPE html>
     <html lang="en">
     <head>
@@ -76,14 +70,8 @@ router.get('/share/blog/:idOrSlug', async (req, res) => {
         <meta property="og:url" content="${frontendUrl}" />
         <meta property="og:title" content="${title}" />
         <meta property="og:description" content="${description}..." />
-        <meta property="og:image" content="${facebookImage}" />
-        <meta property="og:image:width" content="1200" />
-        <meta property="og:image:height" content="630" />
-        
-        <meta name="twitter:card" content="summary_large_image">
-        <meta name="twitter:title" content="${title}">
-        <meta name="twitter:description" content="${description}...">
-        <meta name="twitter:image" content="${whatsappImage}">
+        <meta property="og:image" content="${image}" /> <meta name="twitter:card" content="summary_large_image">
+        <meta name="twitter:image" content="${finalImage}">
     </head>
     <body>
         <script>window.location.href = "${frontendUrl}";</script>
