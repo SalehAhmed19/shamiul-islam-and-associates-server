@@ -1,15 +1,25 @@
+// controllers/socialShareController.js (বা shareRoutes.js)
+
 const express = require('express');
 const mongoose = require('mongoose');
-const Blog = require('../models/Blog'); // আপনার ফাইলের নাম ছোট হাতের হলে 'blog' লিখবেন
+const Blog = require('../models/Blog'); // পাথ ঠিক আছে কিনা দেখে নেবেন
 const router = express.Router();
 
 router.get('/share/blog/:idOrSlug', async (req, res) => {
   try {
     const param = req.params.idOrSlug;
-    const decodedParam = decodeURIComponent(param);
+    
+    // ১. বাংলা লিংক ডিকোড করা
+    let decodedParam;
+    try {
+        decodedParam = decodeURIComponent(param);
+    } catch (e) {
+        decodedParam = param;
+    }
 
     let blog;
 
+    // ২. ব্লগ খোঁজা (ID বা Slug দিয়ে)
     if (mongoose.Types.ObjectId.isValid(decodedParam)) {
         blog = await Blog.findById(decodedParam);
     } else {
@@ -18,46 +28,47 @@ router.get('/share/blog/:idOrSlug', async (req, res) => {
 
     if (!blog) return res.status(404).send("Blog not found");
 
-    // ১. বাংলা কন্টেন্টের জন্য হেডার সেট করা (LinkedIn ও WA এর জন্য মাস্ট)
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-
     const title = blog.title;
+    
+    // ৩. ডেসক্রিপশন ক্লিন করা
     const description = blog.content
         ? blog.content.substring(0, 150).replace(/<[^>]*>?/gm, '') 
         : "Read this amazing blog on Advocate Shamiul Islam's website.";
         
+    // =================================================================
+    // 🚀 আসল ফিক্স: হোয়াটসঅ্যাপের জন্য ছবি ছোট করা (Image Resizing) 
+    // =================================================================
+    
     let image = blog.image?.url || "https://i.ibb.co/CKZXsVd5/image.png"; 
 
-    // ২. LinkedIn ও WhatsApp এর জন্য ইমেজ সাইজ ফিক্স (Cloudinary)
+    // যদি ইমেজটি Cloudinary-র হয়, তবে আমরা সাইজ ছোট করে দেব
     if (image.includes("cloudinary.com")) {
-        // LinkedIn রিকমেন্ড করে 1200x627, আমরা সেফ সাইজ দিচ্ছি
-        image = image.replace("/upload/", "/upload/w_1200,h_630,c_fill,q_auto,f_jpg/");
+        // 'upload/' এর পরে w_600 (width 600px) এবং q_auto (quality auto) বসাচ্ছি
+        // এতে ছবির সাইজ 2MB থেকে কমে 50KB হয়ে যাবে -> হোয়াটসঅ্যাপ খুশি হবে ✅
+        image = image.replace("/upload/", "/upload/w_600,q_auto,f_jpg/");
     }
 
     const targetLink = blog.slug ? blog.slug : blog._id;
-    // ৩. খেয়াল রাখবেন: এখানে যেন শেষে কোনো স্ল্যাশ না থাকে এবং www থাকে (যদি আপনার ডোমেইনে থাকে)
     const frontendUrl = `https://www.advprince.com/blogs/${targetLink}`;
 
+    // ৪. মেটা ট্যাগ জেনারেট
     const html = `<!DOCTYPE html>
-    <html lang="bn"> <head>
+    <html lang="en">
+    <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         
         <meta property="og:site_name" content="Advocate Shamiul Islam" />
         <meta property="og:title" content="${title}" />
         <meta property="og:description" content="${description}..." />
-        <meta property="og:url" content="${frontendUrl}" /> <meta property="og:type" content="article" />
         
         <meta property="og:image" content="${image}" />
         <meta property="og:image:secure_url" content="${image}" />
         <meta property="og:image:type" content="image/jpeg" />
-        <meta property="og:image:width" content="1200" />
-        <meta property="og:image:height" content="630" />
-
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="${title}" />
-        <meta name="twitter:description" content="${description}..." />
-        <meta name="twitter:image" content="${image}" />
+        <meta property="og:image:width" content="600" />
+        <meta property="og:image:height" content="315" />
+        
+        <meta property="og:type" content="article" />
 
         <title>${title}</title>
     </head>
