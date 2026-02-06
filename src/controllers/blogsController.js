@@ -175,48 +175,48 @@ router.delete("/delete-blog/:id", requireAuth, async (req, res) => {
 
 // routes/blogRoutes.js
 
-// router.get("/utils/migrate-slugs-fix", async (req, res) => {
-//     try {
-//         // ১. যেসব ব্লগের স্লাগ নেই, তাদের খুঁজে বের করি
-//         const blogs = await Blog.find({ slug: { $exists: false } });
+router.get("/utils/migrate-slugs-fix", async (req, res) => {
+    try {
+        // ১. যেসব ব্লগের স্লাগ নেই, তাদের খুঁজে বের করি
+        const blogs = await Blog.find({ slug: { $exists: false } });
 
-//         let count = 0;
-//         let errors = [];
+        let count = 0;
+        let errors = [];
 
-//         for (const blog of blogs) {
-//             if (blog.title) {
-//                 // ২. ম্যানুয়াল স্লাগ জেনারেশন লজিক
-//                 let tempSlug = blog.title.trim();
+        for (const blog of blogs) {
+            if (blog.title) {
+                // ২. ম্যানুয়াল স্লাগ জেনারেশন লজিক
+                let tempSlug = blog.title.trim();
                 
-//                 // বাংলা ও ইংরেজি মিক্সড লজিক
-//                 tempSlug = tempSlug.replace(/\s+/g, '-');
-//                 tempSlug = tempSlug.replace(/[^\w\u0980-\u09FF\-]+/g, '');
-//                 tempSlug = tempSlug.replace(/\-\-+/g, '-');
-//                 tempSlug = tempSlug.replace(/^-+/, '').replace(/-+$/, '');
+                // বাংলা ও ইংরেজি মিক্সড লজিক
+                tempSlug = tempSlug.replace(/\s+/g, '-');
+                tempSlug = tempSlug.replace(/[^\w\u0980-\u09FF\-]+/g, '');
+                tempSlug = tempSlug.replace(/\-\-+/g, '-');
+                tempSlug = tempSlug.replace(/^-+/, '').replace(/-+$/, '');
 
-//                 try {
-//                     // ✅ save() বাদ দিয়ে updateOne ব্যবহার করছি
-//                     // এটি কোনো 'pre' হুক কল করবে না, তাই 'next is not a function' এরর আসবে না
-//                     await Blog.updateOne(
-//                         { _id: blog._id },
-//                         { $set: { slug: tempSlug } }
-//                     );
-//                     count++;
-//                 } catch (err) {
-//                     console.log(err);
-//                     errors.push({ id: blog._id, error: err.message });
-//                 }
-//             }
-//         }
+                try {
+                    // ✅ save() বাদ দিয়ে updateOne ব্যবহার করছি
+                    // এটি কোনো 'pre' হুক কল করবে না, তাই 'next is not a function' এরর আসবে না
+                    await Blog.updateOne(
+                        { _id: blog._id },
+                        { $set: { slug: tempSlug } }
+                    );
+                    count++;
+                } catch (err) {
+                    console.log(err);
+                    errors.push({ id: blog._id, error: err.message });
+                }
+            }
+        }
 
-//         res.json({ 
-//             message: `Migration Complete! ${count} blogs updated successfully.`, 
-//             errors: errors 
-//         });
+        res.json({ 
+            message: `Migration Complete! ${count} blogs updated successfully.`, 
+            errors: errors 
+        });
 
-//     } catch (error) {
-//         res.status(500).json({ error: error.message });
-//     }
-// });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
 
 module.exports = router;
