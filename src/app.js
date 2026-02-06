@@ -52,6 +52,7 @@ app.get("/", (req, res) => {
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
 app.use("/api", require("./controllers/socialShareController"));
+app.use("/api/stats", require("./controllers/siteStatController"));
 
 // Start the server
 const PORT = process.env.PORT || 4000;
