@@ -48,6 +48,8 @@ app.get("/", (req, res) => {
     res.status(200).send("Shamiul Islam & Associates Server is Live!");
 });
 
+
+app.use("/", require("./routes/sitemapRoutes"));
 // ২. কন্ট্রোলারগুলো এখানে ইমপোর্ট করুন (async run ফাংশনের বাইরে রাখা ভালো)
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
