@@ -74,14 +74,30 @@ router.get("/", async (req, res) => {
 // =========================================================
 
 // ৩. ব্লগ তৈরি (Create)
+// router.post("/create-blog", requireAuth, async (req, res) => {
+//     try {
+//         const blog = await Blog.create(req.body);
+//         res.send(blog);
+//     } catch (error) {
+//         if (error.code === 11000) {
+//             return res.status(400).json({ message: "Title already exists. Please choose a different title." });
+//         }
+//         res.status(500).json({ message: error.message });
+//     }
+// });
+
 router.post("/create-blog", requireAuth, async (req, res) => {
     try {
         const blog = await Blog.create(req.body);
         res.send(blog);
     } catch (error) {
         if (error.code === 11000) {
-            return res.status(400).json({ message: "Title already exists. Please choose a different title." });
+            return res.status(400).json({ message: "Title already exists." });
         }
+        
+        // 🔴 এই লাইনটি যোগ করুন 🔴
+        console.error("💥 CREATE BLOG ERROR TRACE:", error);
+        
         res.status(500).json({ message: error.message });
     }
 });
