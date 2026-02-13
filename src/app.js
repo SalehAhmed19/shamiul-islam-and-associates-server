@@ -1,6 +1,7 @@
 
 
 const express = require("express");
+const PORT = process.env.PORT || 4000;
 const cors = require("cors");
 const dotenv = require("dotenv");
 const connectDB = require("./config/db");
@@ -56,8 +57,63 @@ app.use("/api/associates", require("./controllers/associatesController"));
 app.use("/api", require("./controllers/socialShareController"));
 app.use("/api/stats", require("./controllers/siteStatController"));
 
-// Start the server
-const PORT = process.env.PORT || 4000;
+// ... আপনার সব রাউট (app.use('/api/...'))
+
+// 🛑 গ্লোবাল এরর হ্যান্ডলার (Clerk এবং অন্যান্য এরর JSON হিসেবে পাঠানোর জন্য)
+app.use((err, req, res, next) => {
+    console.error("Global Error:", err.message);
+    
+    // Clerk এর Unauthenticated এরর হ্যান্ডেল করা
+    if (err.message === 'Unauthenticated') {
+        return res.status(401).json({ message: 'Unauthenticated: Please login again.' });
+    }
+    
+    res.status(500).json({ message: err.message || "Internal Server Error" });
+});
+
+// ... আপনার সব রাউট (app.use('/api/...'))
+
+// 🛑 গ্লোবাল এরর হ্যান্ডলার (Clerk এবং অন্যান্য এরর JSON হিসেবে পাঠানোর জন্য)
+app.use((err, req, res, next) => {
+    console.error("Global Error:", err.message);
+    
+    // Clerk এর Unauthenticated এরর হ্যান্ডেল করা
+    if (err.message === 'Unauthenticated') {
+        return res.status(401).json({ message: 'Unauthenticated: Please login again.' });
+    }
+    
+    res.status(500).json({ message: err.message || "Internal Server Error" });
+});
+
+// ... আপনার সব রাউট (app.use('/api/...'))
+
+// 🛑 গ্লোবাল এরর হ্যান্ডলার (Clerk এবং অন্যান্য এরর JSON হিসেবে পাঠানোর জন্য)
+app.use((err, req, res, next) => {
+    console.error("Global Error:", err.message);
+    
+    // Clerk এর Unauthenticated এরর হ্যান্ডেল করা
+    if (err.message === 'Unauthenticated') {
+        return res.status(401).json({ message: 'Unauthenticated: Please login again.' });
+    }
+    
+    res.status(500).json({ message: err.message || "Internal Server Error" });
+});
+
+// ... আপনার সব রাউট (app.use('/api/...'))
+
+// 🛑 গ্লোবাল এরর হ্যান্ডলার (Clerk এবং অন্যান্য এরর JSON হিসেবে পাঠানোর জন্য)
+app.use((err, req, res, next) => {
+    console.error("Global Error:", err.message);
+    
+    // Clerk এর Unauthenticated এরর হ্যান্ডেল করা
+    if (err.message === 'Unauthenticated') {
+        return res.status(401).json({ message: 'Unauthenticated: Please login again.' });
+    }
+    
+    res.status(500).json({ message: err.message || "Internal Server Error" });
+});
+
+// app.listen(...)
 
 app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
