@@ -6,9 +6,55 @@ const { ClerkExpressRequireAuth } = require("@clerk/clerk-sdk-node");
 const requireAuth = ClerkExpressRequireAuth();
 const cloudinary = require("../config/cloudinary");
 
-// =========================================================
-// ⚠️ SPECIAL ROUTES (MUST BE AT THE TOP)
-// =========================================================
+// ✅ ২.১ সোশ্যাল মিডিয়া শেয়ারিং রাউট (ফেসবুক প্রিভিউ ফিক্সার)
+// এটি /api/news/share/:id পাথে কাজ করবে
+router.get("/share/:id", async (req, res) => {
+  try {
+    const news = await News.findById(req.params.id);
+
+    if (!news) {
+      return res
+        .status(404)
+        .send("<html><body><h1>News article not found</h1></body></html>");
+    }
+
+    // প্লেইন টেক্সট ডেসক্রিপশন তৈরি (HTML ট্যাগ রিমুভ করে)
+    const description = news.content
+      ? news.content
+          .toString()
+          .replace(/<[^>]*>?/gm, "")
+          .substring(0, 150) + "..."
+      : "নিউজ ও আপডেট পেতে আমাদের সাথেই থাকুন।";
+
+    // এই পেজটি শুধুমাত্র ফেসবুক/সোশ্যাল মিডিয়া বট দেখবে
+    res.send(`
+      <!DOCTYPE html>
+      <html lang="bn">
+      <head>
+          <meta charset="UTF-8">
+          <title>${news.title}</title>
+          <meta property="og:title" content="${news.title}" />
+          <meta property="og:description" content="${description}" />
+          <meta property="og:image" content="${news.image?.url || ""}" />
+          <meta property="og:url" content="https://advprince.com/news/${news.slug}" />
+          <meta property="og:type" content="article" />
+          <meta name="twitter:card" content="summary_large_image" />
+          <meta name="twitter:title" content="${news.title}" />
+          <meta name="twitter:image" content="${news.image?.url || ""}" />
+      </head>
+      <body>
+          <script>
+              // যদি কোনো মানুষ এই লিংকে ঢোকে, তাকে সরাসরি মেইন নিউজ পেজে পাঠিয়ে দিবে
+              window.location.href = "https://advprince.com/news/${news.slug}";
+          </script>
+          <p>Redirecting to news...</p>
+      </body>
+      </html>
+    `);
+  } catch (error) {
+    res.status(500).send("Server Error");
+  }
+});
 
 // ১. মাইগ্রেশন রাউট (Slug Fixer for News)
 router.get("/utils/migrate-slugs-fix", async (req, res) => {

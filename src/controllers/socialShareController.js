@@ -1,55 +1,68 @@
-const express = require('express');
-const mongoose = require('mongoose');
-const Blog = require('../models/Blog');
+const express = require("express");
+const mongoose = require("mongoose");
+const Blog = require("../models/Blog");
+const News = require("../models/News"); // ✅ নিউজ মডেল ইম্পোর্ট করুন
 const router = express.Router();
 
-router.get('/share/blog/:idOrSlug', async (req, res) => {
+// ডাইনামিক রাউট: এখানে :type হবে 'blog' অথবা 'news'
+router.get("/share/:type/:idOrSlug", async (req, res) => {
   try {
-    const param = req.params.idOrSlug;
-    let blog;
+    const { type, idOrSlug } = req.params;
+    let contentData;
 
-    // ১. ID দিয়ে খোঁজা (WhatsApp/LinkedIn এর জন্য)
-    if (mongoose.Types.ObjectId.isValid(param)) {
-        blog = await Blog.findById(param);
-    } 
-    
-    // ব্যাকআপ: যদি কেউ পুরনো স্লাগ লিংক থেকে আসে
-    if (!blog) {
-        blog = await Blog.findOne({ slug: param });
+    // ১. টাইপ অনুযায়ী মডেল সিলেক্ট করা
+    const Model = type === "news" ? News : Blog;
+    const folderPath = type === "news" ? "news" : "blogs";
+
+    // ২. ID অথবা Slug দিয়ে ডাটা খোঁজা
+    if (mongoose.Types.ObjectId.isValid(idOrSlug)) {
+      contentData = await Model.findById(idOrSlug);
     }
 
-    if (!blog) return res.status(404).send("Blog Not Found");
+    if (!contentData) {
+      contentData = await Model.findOne({ slug: idOrSlug });
+    }
 
-    const title = blog.title;
-    const description = blog.content
-        ? blog.content.substring(0, 150).replace(/<[^>]*>?/gm, '').trim()
-        : "Read this blog on Advocate Shamiul Islam's website.";
+    if (!contentData)
+      return res
+        .status(404)
+        .send(`${type === "news" ? "News" : "Blog"} Not Found`);
 
-    // ২. ইমেজ অপটিমাইজেশন
-    let image = blog.image?.url || "https://i.ibb.co/CKZXsVd5/image.png"; 
+    // ৩. মেটা ডাটা প্রিপারেশন
+    const title = contentData.title;
+    const description = contentData.content
+      ? contentData.content
+          .toString()
+          .replace(/<[^>]*>?/gm, "") // HTML ট্যাগ রিমুভ
+          .substring(0, 150)
+          .trim()
+      : `Read this ${type} on Advocate Shamiul Islam's website.`;
 
+    // ৪. ইমেজ অপ্টিমাইজেশন
+    let image = contentData.image?.url || "https://i.ibb.co/CKZXsVd5/image.png";
     if (image.includes("cloudinary.com")) {
-        image = image.replace("/upload/", "/upload/w_800,h_420,c_fill,q_auto,f_jpg/");
+      image = image.replace(
+        "/upload/",
+        "/upload/w_800,h_420,c_fill,q_auto,f_jpg/",
+      );
     }
 
-    // ৩. রিডাইরেক্ট এবং এপিআই ইউআরএল
-    const targetSlug = blog.slug ? blog.slug : blog._id;
-    const frontendUrl = `https://www.advprince.com/blogs/${targetSlug}`;
-    
-    // 🛑 এটিই আসল ফিক্স: ফেসবুককে এই এপিআই লিংকের ভেতরেই আটকে রাখা
-    const currentApiUrl = `https://www.advprince.com/api/share/blog/${param}`;
+    // ৫. রিডাইরেক্ট ইউআরএল সেট করা
+    const targetSlug = contentData.slug ? contentData.slug : contentData._id;
+    const frontendUrl = `https://www.advprince.com/${folderPath}/${targetSlug}`;
+
+    // ফেসবুক বটকে এই এপিআই লিংকেই আটকে রাখা
+    const currentApiUrl = `https://www.advprince.com/api/share/${type}/${idOrSlug}`;
 
     const html = `<!DOCTYPE html>
-    <html lang="en">
+    <html lang="bn">
     <head>
         <meta charset="UTF-8">
         <title>${title}</title>
         
         <meta property="og:type" content="article" />
         <meta property="og:site_name" content="Advocate Shamiul Islam" />
-        
         <meta property="og:url" content="${currentApiUrl}" />
-        
         <meta property="og:title" content="${title}" />
         <meta property="og:description" content="${description}..." />
         <meta property="og:image" content="${image}" />
@@ -59,18 +72,18 @@ router.get('/share/blog/:idOrSlug', async (req, res) => {
         
         <meta name="twitter:card" content="summary_large_image">
         <meta name="twitter:title" content="${title}">
+        <meta name="twitter:description" content="${description}...">
         <meta name="twitter:image" content="${image}">
     </head>
     <body>
         <script>
-            // মানুষ ইউজার হলে তাকে স্লাগ লিংকে পাঠিয়ে দাও
+            // আসল ইউজার হলে তাকে ফ্রন্টএন্ডে পাঠিয়ে দাও
             window.location.href = "${frontendUrl}";
         </script>
     </body>
     </html>`;
 
     res.send(html);
-
   } catch (error) {
     console.error(error);
     res.status(500).send("Server Error");
