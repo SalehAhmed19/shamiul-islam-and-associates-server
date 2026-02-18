@@ -67,10 +67,11 @@ app.use("/", require("./controllers/siteMapGeneratorController"));
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
 app.use("/api", require("./controllers/socialShareController"));
+app.use("/api", require("./controllers/newsShareController"));
 app.use("/api/stats", require("./controllers/siteStatController"));
 
 // ✅ ৩. নিউজ রাউট (নতুন যুক্ত করা হলো)
-// নোট: আগের স্টেপে আমরা ফাইলটি 'routes' ফোল্ডারে বানিয়েছিলাম
+// নোট: আগের স্টেপে আমরা ফাইলটি 'routes' ফোল্ডারে বানিয়েছিলাম
 app.use("/api/news", require("./controllers/newsController"));
 
 // ==========================================
