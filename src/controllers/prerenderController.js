@@ -12,6 +12,7 @@ const {
   buildPrerenderHtml,
   buildNotFoundHtml,
 } = require("../utils/prerenderHtml");
+const { publishedFilter } = require("../utils/contentHelpers");
 
 const router = express.Router();
 
@@ -23,12 +24,13 @@ async function handlePrerender(type, req, res) {
     const Model = type === "news" ? News : Blog;
     const param = decodeURIComponent(req.params.slug);
 
+    // Published only: a draft must 404 for crawlers too, never prerender.
     let doc = null;
     if (mongoose.Types.ObjectId.isValid(param)) {
-      doc = await Model.findById(param).lean();
+      doc = await Model.findOne(publishedFilter({ _id: param })).lean();
     }
     if (!doc) {
-      doc = await Model.findOne({ slug: param }).lean();
+      doc = await Model.findOne(publishedFilter({ slug: param })).lean();
     }
 
     res.set("Content-Type", "text/html; charset=utf-8");
@@ -38,7 +40,7 @@ async function handlePrerender(type, req, res) {
       return res.status(404).send(buildNotFoundHtml(type));
     }
 
-    const related = await Model.find({}, "title slug")
+    const related = await Model.find(publishedFilter(), "title slug")
       .sort({ createdAt: -1 })
       .limit(6)
       .lean();

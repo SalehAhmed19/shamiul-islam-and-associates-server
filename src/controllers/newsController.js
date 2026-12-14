@@ -1,16 +1,63 @@
 const express = require("express");
 const router = express.Router();
 const mongoose = require("mongoose");
-const News = require("../models/News"); // ✅ News মডেল ইম্পোর্ট
-const { ClerkExpressRequireAuth } = require("@clerk/clerk-sdk-node");
-const requireAuth = ClerkExpressRequireAuth();
+const News = require("../models/News");
+const { requireAdmin } = require("../middlewares/requireAdmin");
+const {
+  publishedFilter,
+  slugifyTitle,
+  pickUniqueSlug,
+} = require("../utils/contentHelpers");
 const cloudinary = require("../config/cloudinary");
 
-// ✅ ২.১ সোশ্যাল মিডিয়া শেয়ারিং রাউট (ফেসবুক প্রিভিউ ফিক্সার)
-// এটি /api/news/share/:id পাথে কাজ করবে
+// Fields the admin editor may set. slug is regenerated from the title by
+// the model, views is server-managed, _id/id/timestamps are never taken
+// from the request body.
+const EDITABLE_FIELDS = ["title", "date", "author", "image", "content", "status"];
+
+function pickEditable(body) {
+  const picked = {};
+  for (const field of EDITABLE_FIELDS) {
+    if (body && body[field] !== undefined) picked[field] = body[field];
+  }
+  return picked;
+}
+
+function handleWriteError(error, res, fallbackMessage) {
+  if (error.code === 11000) {
+    return res.status(400).json({ message: "News headline already exists." });
+  }
+  if (error.name === "ValidationError") {
+    return res.status(400).json({ message: error.message });
+  }
+  console.error("News write error:", error);
+  return res.status(500).json({ message: fallbackMessage || error.message });
+}
+
+// Find a PUBLISHED news item by ObjectId or slug (drafts look like 404s).
+async function findPublished(idOrSlug) {
+  const param = decodeURIComponent(idOrSlug);
+  if (mongoose.Types.ObjectId.isValid(param)) {
+    const byId = await News.findOne(publishedFilter({ _id: param }));
+    if (byId) return byId;
+  }
+  return News.findOne(publishedFilter({ slug: param }));
+}
+
+// =========================================================
+// SOCIAL SHARE (public, published only — drafts must not leak
+// through the Facebook preview page either)
+// =========================================================
 router.get("/share/:id", async (req, res) => {
   try {
-    const news = await News.findById(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res
+        .status(404)
+        .send("<html><body><h1>News article not found</h1></body></html>");
+    }
+    const news = await News.findOne(
+      publishedFilter({ _id: req.params.id }),
+    );
 
     if (!news) {
       return res
@@ -18,7 +65,6 @@ router.get("/share/:id", async (req, res) => {
         .send("<html><body><h1>News article not found</h1></body></html>");
     }
 
-    // প্লেইন টেক্সট ডেসক্রিপশন তৈরি (HTML ট্যাগ রিমুভ করে)
     const description = news.content
       ? news.content
           .toString()
@@ -26,7 +72,6 @@ router.get("/share/:id", async (req, res) => {
           .substring(0, 150) + "..."
       : "নিউজ ও আপডেট পেতে আমাদের সাথেই থাকুন।";
 
-    // এই পেজটি শুধুমাত্র ফেসবুক/সোশ্যাল মিডিয়া বট দেখবে
     res.send(`
       <!DOCTYPE html>
       <html lang="bn">
@@ -44,7 +89,6 @@ router.get("/share/:id", async (req, res) => {
       </head>
       <body>
           <script>
-              // যদি কোনো মানুষ এই লিংকে ঢোকে, তাকে সরাসরি মেইন নিউজ পেজে পাঠিয়ে দিবে
               window.location.href = "https://advprince.com/news/${news.slug}";
           </script>
           <p>Redirecting to news...</p>
@@ -56,51 +100,46 @@ router.get("/share/:id", async (req, res) => {
   }
 });
 
-// ১. মাইগ্রেশন রাউট (Slug Fixer for News)
-router.get("/utils/migrate-slugs-fix", async (req, res) => {
+// =========================================================
+// SPECIAL / ADMIN ROUTES — must stay ABOVE the dynamic
+// GET /:idOrSlug route at the bottom, or it swallows them.
+// =========================================================
+
+// Slug migration fixer (was public! now admin-only). Fills in missing /
+// empty slugs, suffixing on collision instead of erroring.
+router.get("/utils/migrate-slugs-fix", requireAdmin, async (req, res) => {
   try {
-    // যাদের স্লাগ নেই তাদের খুঁজছি
-    const newsList = await News.find({ slug: { $exists: false } });
+    const newsList = await News.find({
+      $or: [{ slug: { $exists: false } }, { slug: null }, { slug: "" }],
+    });
+    const existing = await News.find({ slug: { $nin: [null, ""] } }, "slug").lean();
+    const taken = new Set(existing.map((n) => n.slug));
 
     let count = 0;
-    let errors = [];
-
+    const errors = [];
     for (const news of newsList) {
-      if (news.title) {
-        // স্লাগ জেনারেট লজিক (Same as Blog)
-        let tempSlug = news.title
-          .trim()
-          .replace(/\s+/g, "-")
-          .replace(/[^\w\u0980-\u09FF\-]+/g, "")
-          .replace(/\-\-+/g, "-")
-          .replace(/^-+/, "")
-          .replace(/-+$/, "");
-
-        try {
-          await News.updateOne({ _id: news._id }, { $set: { slug: tempSlug } });
-          count++;
-        } catch (err) {
-          console.log(err);
-          errors.push({ id: news._id, error: err.message });
-        }
+      if (!news.title) continue;
+      const slug = pickUniqueSlug(slugifyTitle(news.title) || "untitled", taken);
+      try {
+        await News.updateOne({ _id: news._id }, { $set: { slug } });
+        taken.add(slug);
+        count += 1;
+      } catch (err) {
+        errors.push({ id: news._id, error: err.message });
       }
     }
 
     res.json({
       message: `News Migration Complete! ${count} news items updated successfully.`,
-      errors: errors,
+      errors,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// =========================================================
-// 🌍 PUBLIC ROUTES
-// =========================================================
-
-// ২. সব নিউজ পাওয়া (All News)
-router.get("/", async (req, res) => {
+// Admin list: ALL statuses (draft + published), newest first.
+router.get("/admin/all", requireAdmin, async (req, res) => {
   try {
     const newsList = await News.find().sort({ createdAt: -1 });
     res.send(newsList);
@@ -109,67 +148,82 @@ router.get("/", async (req, res) => {
   }
 });
 
-// =========================================================
-// 🔒 PROTECTED ROUTES (Require Auth)
-// =========================================================
-
-// ৩. নিউজ তৈরি (Create)
-router.post("/create-news", requireAuth, async (req, res) => {
+// Admin get-one: includes drafts (for the editor).
+router.get("/admin/:id", requireAdmin, async (req, res) => {
   try {
-    const news = await News.create(req.body);
-    res.send(news);
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(400).json({ message: "News headline already exists." });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "News article not found" });
     }
-
-    console.error("💥 CREATE NEWS ERROR TRACE:", error);
-
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// ৪. নিউজ আপডেট (Update)
-router.put("/update-news/:id", requireAuth, async (req, res) => {
-  try {
-    // ফ্রন্টএন্ড থেকে নাল স্লাগ আসলে রিমুভ করা
-    if (req.body.slug === null || req.body.slug === "") {
-      delete req.body.slug;
-    }
-
-    const news = await News.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
-
-    res.send(news);
-  } catch (error) {
-    if (error.code === 11000) {
-      return res
-        .status(400)
-        .json({ message: "Slug or Headline already exists." });
-    }
-    console.log(error);
-    res.status(500).json({ message: "Error updating news" });
-  }
-});
-
-// ৫. নিউজ ডিলিট (Delete)
-router.delete("/delete-news/:id", requireAuth, async (req, res) => {
-  try {
     const news = await News.findById(req.params.id);
-
     if (!news) {
-      return res.status(404).json({ message: "News not found" });
+      return res.status(404).json({ message: "News article not found" });
+    }
+    res.send(news);
+  } catch (error) {
+    res.status(500).json({ message: "Server Error" });
+  }
+});
+
+// =========================================================
+// ADMIN WRITE ROUTES (requireAdmin: signed-in AND role=admin)
+// Legacy paths kept; REST aliases added for the new admin panel:
+//   POST /api/news/create-news    == POST   /api/news
+//   PUT  /api/news/update-news/:id == PUT   /api/news/:id
+//   DELETE /api/news/delete-news/:id == DELETE /api/news/:id
+// =========================================================
+
+async function createNews(req, res) {
+  try {
+    const news = await News.create(pickEditable(req.body));
+    res.send(news);
+  } catch (error) {
+    handleWriteError(error, res);
+  }
+}
+router.post("/create-news", requireAdmin, createNews);
+router.post("/", requireAdmin, createNews);
+
+async function updateNews(req, res) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "News article not found" });
+    }
+    const news = await News.findById(req.params.id);
+    if (!news) {
+      return res.status(404).json({ message: "News article not found" });
+    }
+    // Load + assign + save (instead of findByIdAndUpdate) so the model's
+    // pre-validate slug regeneration + unique-suffix logic runs.
+    Object.assign(news, pickEditable(req.body));
+    await news.save();
+    res.send(news);
+  } catch (error) {
+    handleWriteError(error, res, "Error updating news");
+  }
+}
+router.put("/update-news/:id", requireAdmin, updateNews);
+router.put("/:id", requireAdmin, updateNews);
+
+async function deleteNews(req, res) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "News article not found" });
+    }
+    const news = await News.findById(req.params.id);
+    if (!news) {
+      return res.status(404).json({ message: "News article not found" });
     }
 
-    // ক্লাউডিনারি থেকে ইমেজ ডিলিট
     if (news.image && news.image.public_id) {
-      await cloudinary.uploader.destroy(news.image.public_id);
+      try {
+        await cloudinary.uploader.destroy(news.image.public_id);
+      } catch (err) {
+        // A Cloudinary hiccup must not block deleting the post.
+        console.error("Cloudinary destroy failed:", err.message);
+      }
     }
 
     await News.findByIdAndDelete(req.params.id);
-
     res.status(200).json({
       message: "News and image deleted successfully",
       id: req.params.id,
@@ -178,29 +232,66 @@ router.delete("/delete-news/:id", requireAuth, async (req, res) => {
     console.log(error);
     res.status(500).json({ message: "Error deleting news" });
   }
+}
+router.delete("/delete-news/:id", requireAdmin, deleteNews);
+router.delete("/:id", requireAdmin, deleteNews);
+
+// =========================================================
+// PUBLIC ROUTES (published only; legacy no-status docs count
+// as published — see publishedFilter)
+// =========================================================
+
+router.get("/", async (req, res) => {
+  try {
+    const newsList = await News.find(publishedFilter()).sort({ createdAt: -1 });
+    res.send(newsList);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching news" });
+  }
 });
 
-// =========================================================
-// ⚠️ DYNAMIC ROUTES (MUST BE AT THE VERY BOTTOM)
-// =========================================================
-
-// ৬. নির্দিষ্ট নিউজ পাওয়া (Single News by ID or Slug)
-router.get("/:idOrSlug", async (req, res) => {
+// View counter. Public, no auth. Dedupe is the frontend's job
+// (sessionStorage: count once per browser session per post); this
+// endpoint just increments a published item and returns the new total.
+// Drafts/unknown slugs 404 and are never incremented.
+router.post("/:idOrSlug/view", async (req, res) => {
   try {
-    const param = req.params.idOrSlug;
-    let news;
-
-    if (mongoose.Types.ObjectId.isValid(param)) {
-      news = await News.findById(param);
-    } else {
-      const slug = decodeURIComponent(param);
-      news = await News.findOne({ slug: slug });
+    const param = decodeURIComponent(req.params.idOrSlug);
+    const filter = mongoose.Types.ObjectId.isValid(param)
+      ? publishedFilter({ _id: param })
+      : publishedFilter({ slug: param });
+    let news = await News.findOneAndUpdate(
+      filter,
+      { $inc: { views: 1 } },
+      { new: true },
+    );
+    if (!news && mongoose.Types.ObjectId.isValid(param)) {
+      news = await News.findOneAndUpdate(
+        publishedFilter({ slug: param }),
+        { $inc: { views: 1 } },
+        { new: true },
+      );
     }
-
     if (!news) {
       return res.status(404).json({ message: "News article not found" });
     }
+    res.json({ views: news.views || 0 });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ message: "Server Error" });
+  }
+});
 
+// =========================================================
+// DYNAMIC ROUTE — must stay at the very bottom.
+// =========================================================
+
+router.get("/:idOrSlug", async (req, res) => {
+  try {
+    const news = await findPublished(req.params.idOrSlug);
+    if (!news) {
+      return res.status(404).json({ message: "News article not found" });
+    }
     res.send(news);
   } catch (error) {
     console.log(error);

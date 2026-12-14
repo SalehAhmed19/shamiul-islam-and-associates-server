@@ -2,61 +2,98 @@ const express = require("express");
 const router = express.Router();
 const mongoose = require("mongoose");
 const Blog = require("../models/Blog");
-const { ClerkExpressRequireAuth } = require("@clerk/clerk-sdk-node");
-const requireAuth = ClerkExpressRequireAuth();
+const { requireAdmin } = require("../middlewares/requireAdmin");
+const {
+  publishedFilter,
+  slugifyTitle,
+  pickUniqueSlug,
+} = require("../utils/contentHelpers");
 const cloudinary = require("../config/cloudinary");
 
+// Fields the admin editor may set. slug is regenerated from the title by
+// the model, views is server-managed, _id/id/timestamps are never taken
+// from the request body.
+const EDITABLE_FIELDS = [
+  "title",
+  "category",
+  "date",
+  "author",
+  "image",
+  "relatedVideoLink",
+  "content",
+  "status",
+];
+
+function pickEditable(body) {
+  const picked = {};
+  for (const field of EDITABLE_FIELDS) {
+    if (body && body[field] !== undefined) picked[field] = body[field];
+  }
+  return picked;
+}
+
+function handleWriteError(error, res, fallbackMessage) {
+  if (error.code === 11000) {
+    return res.status(400).json({ message: "Title already exists." });
+  }
+  if (error.name === "ValidationError") {
+    return res.status(400).json({ message: error.message });
+  }
+  console.error("Blog write error:", error);
+  return res.status(500).json({ message: fallbackMessage || error.message });
+}
+
+// Find a PUBLISHED blog by ObjectId or slug (drafts look like 404s).
+async function findPublished(idOrSlug) {
+  const param = decodeURIComponent(idOrSlug);
+  if (mongoose.Types.ObjectId.isValid(param)) {
+    const byId = await Blog.findOne(publishedFilter({ _id: param }));
+    if (byId) return byId;
+  }
+  return Blog.findOne(publishedFilter({ slug: param }));
+}
+
 // =========================================================
-// ⚠️ SPECIAL ROUTES (MUST BE AT THE TOP)
-// এগুলো সবার উপরে থাকতে হবে, নাহলে নিচের ডায়নামিক রাউট সব আটকে দেবে
+// SPECIAL / ADMIN ROUTES — must stay ABOVE the dynamic
+// GET /:idOrSlug route at the bottom, or it swallows them.
 // =========================================================
 
-// ১. মাইগ্রেশন রাউট (Slug Fixer)
-router.get("/utils/migrate-slugs-fix", async (req, res) => {
+// Slug migration fixer (was public! now admin-only). Fills in missing /
+// empty slugs, suffixing on collision instead of erroring.
+router.get("/utils/migrate-slugs-fix", requireAdmin, async (req, res) => {
   try {
-    // যাদের স্লাগ নেই তাদের খুঁজছি
-    const blogs = await Blog.find({ slug: { $exists: false } });
+    const blogs = await Blog.find({
+      $or: [{ slug: { $exists: false } }, { slug: null }, { slug: "" }],
+    });
+    const existing = await Blog.find({ slug: { $nin: [null, ""] } }, "slug").lean();
+    const taken = new Set(existing.map((b) => b.slug));
 
     let count = 0;
-    let errors = [];
-
+    const errors = [];
     for (const blog of blogs) {
-      if (blog.title) {
-        // স্লাগ জেনারেট লজিক
-        let tempSlug = blog.title
-          .trim()
-          .replace(/\s+/g, "-")
-          .replace(/[^\w\u0980-\u09FF\-]+/g, "")
-          .replace(/\-\-+/g, "-")
-          .replace(/^-+/, "")
-          .replace(/-+$/, "");
-
-        try {
-          // updateOne ব্যবহার করছি (Validation Bypass করার জন্য)
-          await Blog.updateOne({ _id: blog._id }, { $set: { slug: tempSlug } });
-          count++;
-        } catch (err) {
-          console.log(err);
-          errors.push({ id: blog._id, error: err.message });
-        }
+      if (!blog.title) continue;
+      const slug = pickUniqueSlug(slugifyTitle(blog.title) || "untitled", taken);
+      try {
+        // updateOne bypasses validation/slug regeneration on purpose.
+        await Blog.updateOne({ _id: blog._id }, { $set: { slug } });
+        taken.add(slug);
+        count += 1;
+      } catch (err) {
+        errors.push({ id: blog._id, error: err.message });
       }
     }
 
     res.json({
       message: `Migration Complete! ${count} blogs updated successfully.`,
-      errors: errors,
+      errors,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// =========================================================
-// 🌍 PUBLIC ROUTES
-// =========================================================
-
-// ২. সব ব্লগ পাওয়া (All Blogs)
-router.get("/", async (req, res) => {
+// Admin list: ALL statuses (draft + published), newest first.
+router.get("/admin/all", requireAdmin, async (req, res) => {
   try {
     const blogs = await Blog.find().sort({ createdAt: -1 });
     res.send(blogs);
@@ -65,111 +102,151 @@ router.get("/", async (req, res) => {
   }
 });
 
-// =========================================================
-// 🔒 PROTECTED ROUTES (Require Auth)
-// =========================================================
-
-// ৩. ব্লগ তৈরি (Create)
-// router.post("/create-blog", requireAuth, async (req, res) => {
-//     try {
-//         const blog = await Blog.create(req.body);
-//         res.send(blog);
-//     } catch (error) {
-//         if (error.code === 11000) {
-//             return res.status(400).json({ message: "Title already exists. Please choose a different title." });
-//         }
-//         res.status(500).json({ message: error.message });
-//     }
-// });
-
-router.post("/create-blog", requireAuth, async (req, res) => {
+// Admin get-one: includes drafts (for the editor).
+router.get("/admin/:id", requireAdmin, async (req, res) => {
   try {
-    const blog = await Blog.create(req.body);
-    res.send(blog);
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(400).json({ message: "Title already exists." });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "Blog not found" });
     }
-
-    // 🔴 এই লাইনটি যোগ করুন 🔴
-    console.error("💥 CREATE BLOG ERROR TRACE:", error);
-
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// ৪. ব্লগ আপডেট (Update)
-router.put("/update-blog/:id", requireAuth, async (req, res) => {
-  try {
-    // ফ্রন্টএন্ড থেকে নাল স্লাগ আসলে রিমুভ করা
-    if (req.body.slug === null || req.body.slug === "") {
-      delete req.body.slug;
-    }
-
-    const blog = await Blog.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
-
-    res.send(blog);
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(400).json({ message: "Slug or Title already exists." });
-    }
-    console.log(error);
-    res.status(500).json({ message: "Error updating blog" });
-  }
-});
-
-// ৫. ব্লগ ডিলিট (Delete)
-router.delete("/delete-blog/:id", requireAuth, async (req, res) => {
-  try {
     const blog = await Blog.findById(req.params.id);
+    if (!blog) {
+      return res.status(404).json({ message: "Blog not found" });
+    }
+    res.send(blog);
+  } catch (error) {
+    res.status(500).json({ message: "Server Error" });
+  }
+});
 
+// =========================================================
+// ADMIN WRITE ROUTES (requireAdmin: signed-in AND role=admin)
+// Legacy paths kept; REST aliases added for the new admin panel:
+//   POST /api/blogs/create-blog  ==  POST   /api/blogs
+//   PUT  /api/blogs/update-blog/:id == PUT /api/blogs/:id
+//   DELETE /api/blogs/delete-blog/:id == DELETE /api/blogs/:id
+// =========================================================
+
+async function createBlog(req, res) {
+  try {
+    const blog = await Blog.create(pickEditable(req.body));
+    res.send(blog);
+  } catch (error) {
+    handleWriteError(error, res);
+  }
+}
+router.post("/create-blog", requireAdmin, createBlog);
+router.post("/", requireAdmin, createBlog);
+
+async function updateBlog(req, res) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "Blog not found" });
+    }
+    const blog = await Blog.findById(req.params.id);
+    if (!blog) {
+      return res.status(404).json({ message: "Blog not found" });
+    }
+    // Load + assign + save (instead of findByIdAndUpdate) so the model's
+    // pre-validate slug regeneration + unique-suffix logic runs.
+    Object.assign(blog, pickEditable(req.body));
+    await blog.save();
+    res.send(blog);
+  } catch (error) {
+    handleWriteError(error, res, "Error updating blog");
+  }
+}
+router.put("/update-blog/:id", requireAdmin, updateBlog);
+router.put("/:id", requireAdmin, updateBlog);
+
+async function deleteBlog(req, res) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: "Blog not found" });
+    }
+    const blog = await Blog.findById(req.params.id);
     if (!blog) {
       return res.status(404).json({ message: "Blog not found" });
     }
 
     if (blog.image && blog.image.public_id) {
-      await cloudinary.uploader.destroy(blog.image.public_id);
+      try {
+        await cloudinary.uploader.destroy(blog.image.public_id);
+      } catch (err) {
+        // A Cloudinary hiccup must not block deleting the post.
+        console.error("Cloudinary destroy failed:", err.message);
+      }
     }
 
     await Blog.findByIdAndDelete(req.params.id);
-
-    res
-      .status(200)
-      .json({
-        message: "Blog and image deleted successfully",
-        id: req.params.id,
-      });
+    res.status(200).json({
+      message: "Blog and image deleted successfully",
+      id: req.params.id,
+    });
   } catch (error) {
     console.log(error);
     res.status(500).json({ message: "Error deleting blog" });
   }
+}
+router.delete("/delete-blog/:id", requireAdmin, deleteBlog);
+router.delete("/:id", requireAdmin, deleteBlog);
+
+// =========================================================
+// PUBLIC ROUTES (published only; legacy no-status docs count
+// as published — see publishedFilter)
+// =========================================================
+
+router.get("/", async (req, res) => {
+  try {
+    const blogs = await Blog.find(publishedFilter()).sort({ createdAt: -1 });
+    res.send(blogs);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching blogs" });
+  }
 });
 
-// =========================================================
-// ⚠️ DYNAMIC ROUTES (MUST BE AT THE VERY BOTTOM)
-// সবার শেষে থাকবে, কারণ এটি যেকোনো কিছুকেই ID বা Slug মনে করে
-// =========================================================
-
-// ৬. নির্দিষ্ট ব্লগ পাওয়া (Single Blog by ID or Slug)
-router.get("/:idOrSlug", async (req, res) => {
+// View counter. Public, no auth. Dedupe is the frontend's job
+// (sessionStorage: count once per browser session per post); this
+// endpoint just increments a published post and returns the new total.
+// Drafts/unknown slugs 404 and are never incremented.
+router.post("/:idOrSlug/view", async (req, res) => {
   try {
-    const param = req.params.idOrSlug;
-    let blog;
-
-    if (mongoose.Types.ObjectId.isValid(param)) {
-      blog = await Blog.findById(param);
-    } else {
-      const slug = decodeURIComponent(param);
-      blog = await Blog.findOne({ slug: slug });
+    const param = decodeURIComponent(req.params.idOrSlug);
+    const filter = mongoose.Types.ObjectId.isValid(param)
+      ? publishedFilter({ _id: param })
+      : publishedFilter({ slug: param });
+    let blog = await Blog.findOneAndUpdate(
+      filter,
+      { $inc: { views: 1 } },
+      { new: true },
+    );
+    if (!blog && mongoose.Types.ObjectId.isValid(param)) {
+      // Param looked like an ObjectId but matched no _id; try as slug.
+      blog = await Blog.findOneAndUpdate(
+        publishedFilter({ slug: param }),
+        { $inc: { views: 1 } },
+        { new: true },
+      );
     }
-
     if (!blog) {
       return res.status(404).json({ message: "Blog not found" });
     }
+    res.json({ views: blog.views || 0 });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ message: "Server Error" });
+  }
+});
 
+// =========================================================
+// DYNAMIC ROUTE — must stay at the very bottom.
+// =========================================================
+
+router.get("/:idOrSlug", async (req, res) => {
+  try {
+    const blog = await findPublished(req.params.idOrSlug);
+    if (!blog) {
+      return res.status(404).json({ message: "Blog not found" });
+    }
     res.send(blog);
   } catch (error) {
     console.log(error);

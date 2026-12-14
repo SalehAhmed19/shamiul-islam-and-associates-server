@@ -1,12 +1,13 @@
 const express = require("express");
-const { ClerkExpressRequireAuth } = require("@clerk/clerk-sdk-node");
+const mongoose = require("mongoose");
+const { requireAdmin } = require("../middlewares/requireAdmin");
 const ContactMessage = require("../models/ContactMessage");
 
 const router = express.Router();
 
-// Same admin-auth pattern as blogsController/newsController/associatesController:
-// any signed-in Clerk user is treated as admin (existing site convention).
-const requireAuth = ClerkExpressRequireAuth();
+// Admin endpoints require a signed-in Clerk user with
+// publicMetadata.role === "admin" (see middlewares/requireAdmin.js).
+// POST / stays public (validated + honeypot + rate limited below).
 
 /* ------------------------------------------------------------------ */
 /* Simple in-memory rate limit: max 5 submissions / 15 min / IP.       */
@@ -23,14 +24,11 @@ function rateLimit(req, res, next) {
     req.socket?.remoteAddress ||
     "unknown";
   const now = Date.now();
-  const recent = (hits.get(ip) || []).filter(
-    (t) => now - t < RATE_LIMIT_WINDOW_MS,
-  );
+  const recent = (hits.get(ip) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
   if (recent.length >= RATE_LIMIT_MAX) {
     return res.status(429).json({
       success: false,
-      message:
-        "Too many messages. Please try again later or contact us on WhatsApp.",
+      message: "Too many messages. Please try again later or contact us on WhatsApp.",
     });
   }
   recent.push(now);
@@ -91,9 +89,7 @@ ${msg.service ? `<b>Area of practice:</b> ${escapeHtml(msg.service)}<br>` : ""}
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from:
-          process.env.CONTACT_FROM_EMAIL ||
-          "Adv Prince Website <onboarding@resend.dev>",
+        from: process.env.CONTACT_FROM_EMAIL || "Adv Prince Website <onboarding@resend.dev>",
         to: [to],
         reply_to: msg.email,
         subject,
@@ -102,9 +98,7 @@ ${msg.service ? `<b>Area of practice:</b> ${escapeHtml(msg.service)}<br>` : ""}
       }),
     });
     if (!res.ok) {
-      throw new Error(
-        `Resend API ${res.status}: ${await res.text().catch(() => "")}`,
-      );
+      throw new Error(`Resend API ${res.status}: ${await res.text().catch(() => "")}`);
     }
     return true;
   }
@@ -147,14 +141,11 @@ ${msg.service ? `<b>Area of practice:</b> ${escapeHtml(msg.service)}<br>` : ""}
 /* ------------------------------------------------------------------ */
 router.post("/", rateLimit, async (req, res) => {
   try {
-    const { name, phone, email, service, subject, message, website } =
-      req.body || {};
+    const { name, phone, email, service, subject, message, website } = req.body || {};
 
     // Honeypot: real users never fill `website`. Pretend success, save nothing.
     if (website) {
-      return res
-        .status(201)
-        .json({ success: true, message: "Message sent successfully." });
+      return res.status(201).json({ success: true, message: "Message sent successfully." });
     }
 
     const clean = {
@@ -167,25 +158,17 @@ router.post("/", rateLimit, async (req, res) => {
     };
 
     const errors = [];
-    if (clean.name.length < 2 || clean.name.length > 100)
-      errors.push("Please add your name.");
-    if (!/^[+\d][\d\s-]{6,24}$/.test(clean.phone))
-      errors.push("Please add a valid phone number.");
-    if (
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.email) ||
-      clean.email.length > 150
-    )
+    if (clean.name.length < 2 || clean.name.length > 100) errors.push("Please add your name.");
+    if (!/^[+\d][\d\s-]{6,24}$/.test(clean.phone)) errors.push("Please add a valid phone number.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.email) || clean.email.length > 150)
       errors.push("Please add a valid email address.");
     if (clean.service.length > 80) errors.push("Service value is too long.");
-    if (!clean.subject || clean.subject.length > 200)
-      errors.push("Please add a subject.");
+    if (!clean.subject || clean.subject.length > 200) errors.push("Please add a subject.");
     if (clean.message.length < 10 || clean.message.length > 5000)
       errors.push("Please write a message of at least 10 characters.");
 
     if (errors.length) {
-      return res
-        .status(400)
-        .json({ success: false, message: errors[0], errors });
+      return res.status(400).json({ success: false, message: errors[0], errors });
     }
 
     const saved = await ContactMessage.create(clean);
@@ -198,10 +181,7 @@ router.post("/", rateLimit, async (req, res) => {
         await saved.save();
       }
     } catch (emailErr) {
-      console.error(
-        "[contact] Notification email failed (message saved):",
-        emailErr.message,
-      );
+      console.error("[contact] Notification email failed (message saved):", emailErr.message);
     }
 
     return res.status(201).json({
@@ -213,24 +193,24 @@ router.post("/", rateLimit, async (req, res) => {
     console.error("[contact] POST /api/contact failed:", err);
     return res.status(500).json({
       success: false,
-      message:
-        "Could not send your message. Please try WhatsApp or call us directly.",
+      message: "Could not send your message. Please try WhatsApp or call us directly.",
     });
   }
 });
 
 /* ------------------------------------------------------------------ */
-/* GET /api/contact — admin only (Clerk). ?status=new&page=1&limit=50  */
+/* GET /api/contact — admin only.                                      */
+/* ?unread=1 (status=new) | ?status=new|read|replied|archived          */
+/* &page=1&limit=50. unread=1 wins if both are sent.                   */
 /* ------------------------------------------------------------------ */
-router.get("/", requireAuth, async (req, res) => {
+router.get("/", requireAdmin, async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(
-      100,
-      Math.max(1, parseInt(req.query.limit, 10) || 50),
-    );
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
     const filter = {};
-    if (["new", "read", "replied", "archived"].includes(req.query.status)) {
+    if (req.query.unread === "1" || req.query.unread === "true") {
+      filter.status = "new";
+    } else if (["new", "read", "replied", "archived"].includes(req.query.status)) {
       filter.status = req.query.status;
     }
     const [messages, total] = await Promise.all([
@@ -244,22 +224,79 @@ router.get("/", requireAuth, async (req, res) => {
     res.json({ success: true, total, page, limit, messages });
   } catch (err) {
     console.error("[contact] GET /api/contact failed:", err);
-    res
-      .status(500)
-      .json({ success: false, message: "Failed to load messages." });
+    res.status(500).json({ success: false, message: "Failed to load messages." });
   }
 });
 
 /* ------------------------------------------------------------------ */
-/* PATCH /api/contact/:id/status — admin only (Clerk).                 */
+/* GET /api/contact/unread-count — admin only (inbox badge).           */
+/* Registered before the /:id routes. Returns both unreadCount and     */
+/* count (same value) so either frontend naming works.                 */
 /* ------------------------------------------------------------------ */
-router.patch("/:id/status", requireAuth, async (req, res) => {
+router.get("/unread-count", requireAdmin, async (req, res) => {
+  try {
+    const unreadCount = await ContactMessage.countDocuments({ status: "new" });
+    res.json({ success: true, unreadCount, count: unreadCount });
+  } catch (err) {
+    console.error("[contact] GET unread-count failed:", err);
+    res.status(500).json({ success: false, message: "Failed to load unread count." });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* PATCH /api/contact/:id/read — admin only. Marks a "new" message     */
+/* read; replied/archived messages keep their status.                  */
+/* ------------------------------------------------------------------ */
+router.patch("/:id/read", requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Message not found." });
+    }
+    const message = await ContactMessage.findById(req.params.id);
+    if (!message) {
+      return res.status(404).json({ success: false, message: "Message not found." });
+    }
+    if (message.status === "new") {
+      message.status = "read";
+      await message.save();
+    }
+    res.json({ success: true, message });
+  } catch (err) {
+    console.error("[contact] PATCH read failed:", err);
+    res.status(500).json({ success: false, message: "Failed to mark as read." });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* DELETE /api/contact/:id — admin only.                               */
+/* ------------------------------------------------------------------ */
+router.delete("/:id", requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Message not found." });
+    }
+    const deleted = await ContactMessage.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: "Message not found." });
+    }
+    res.json({ success: true, message: "Message deleted.", id: req.params.id });
+  } catch (err) {
+    console.error("[contact] DELETE failed:", err);
+    res.status(500).json({ success: false, message: "Failed to delete message." });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* PATCH /api/contact/:id/status — admin only.                         */
+/* ------------------------------------------------------------------ */
+router.patch("/:id/status", requireAdmin, async (req, res) => {
   try {
     const { status } = req.body || {};
     if (!["new", "read", "replied", "archived"].includes(status)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid status." });
+      return res.status(400).json({ success: false, message: "Invalid status." });
+    }
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Message not found." });
     }
     const updated = await ContactMessage.findByIdAndUpdate(
       req.params.id,
@@ -267,16 +304,12 @@ router.patch("/:id/status", requireAuth, async (req, res) => {
       { new: true },
     );
     if (!updated) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Message not found." });
+      return res.status(404).json({ success: false, message: "Message not found." });
     }
     res.json({ success: true, message: updated });
   } catch (err) {
     console.error("[contact] PATCH status failed:", err);
-    res
-      .status(500)
-      .json({ success: false, message: "Failed to update status." });
+    res.status(500).json({ success: false, message: "Failed to update status." });
   }
 });
 

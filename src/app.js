@@ -1,3 +1,11 @@
+// ============================================================
+// Admin-panel package version of src/app.js.
+// Base: live clone + prerender route (prerender-fix package)
+//       + contact route (react-redesign package).
+// ⚠️ DIFF-CHECK against the live repo's src/app.js before replacing:
+// if live has routes/settings not in the clone, merge them in —
+// do not blindly overwrite.
+// ============================================================
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
@@ -8,6 +16,10 @@ dotenv.config();
 
 const PORT = process.env.PORT || 4000;
 const app = express();
+
+// Behind Render's proxy: trust one proxy hop so req.ip is the real
+// client IP (visitor-counter dedupe + contact rate limit).
+app.set("trust proxy", 1);
 
 // MongoDB Connection
 connectDB();
@@ -67,6 +79,8 @@ app.use("/", require("./controllers/siteMapGeneratorController"));
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
 app.use("/api", require("./controllers/socialShareController"));
+// Crawler prerender (Googlebot/social bots get full HTML for blog/news)
+app.use("/api", require("./controllers/prerenderController"));
 // app.use("/api", require("./controllers/newsShareController"));
 app.use("/api/stats", require("./controllers/siteStatController"));
 
@@ -74,7 +88,7 @@ app.use("/api/stats", require("./controllers/siteStatController"));
 // নোট: আগের স্টেপে আমরা ফাইলটি 'routes' ফোল্ডারে বানিয়েছিলাম
 app.use("/api/news", require("./controllers/newsController"));
 
-// ✅ ৪. কন্টাক্ট ফর্ম রাউট (রিডিজাইন Part C: POST /api/contact, GET admin-only)
+// Contact form: POST public; inbox endpoints admin-only (requireAdmin)
 app.use("/api/contact", require("./controllers/contactController"));
 
 // ==========================================
