@@ -67,6 +67,8 @@ app.use("/", require("./controllers/siteMapGeneratorController"));
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
 app.use("/api", require("./controllers/socialShareController"));
+// Crawler prerender (Googlebot/social bots get full HTML for blog/news)
+app.use("/api", require("./controllers/prerenderController"));
 // app.use("/api", require("./controllers/newsShareController"));
 app.use("/api/stats", require("./controllers/siteStatController"));
 
