@@ -67,14 +67,15 @@ app.use("/", require("./controllers/siteMapGeneratorController"));
 app.use("/api/blogs", require("./controllers/blogsController"));
 app.use("/api/associates", require("./controllers/associatesController"));
 app.use("/api", require("./controllers/socialShareController"));
-// Crawler prerender (Googlebot/social bots get full HTML for blog/news)
-app.use("/api", require("./controllers/prerenderController"));
 // app.use("/api", require("./controllers/newsShareController"));
 app.use("/api/stats", require("./controllers/siteStatController"));
 
 // ✅ ৩. নিউজ রাউট (নতুন যুক্ত করা হলো)
 // নোট: আগের স্টেপে আমরা ফাইলটি 'routes' ফোল্ডারে বানিয়েছিলাম
 app.use("/api/news", require("./controllers/newsController"));
+
+// ✅ ৪. কন্টাক্ট ফর্ম রাউট (রিডিজাইন Part C: POST /api/contact, GET admin-only)
+app.use("/api/contact", require("./controllers/contactController"));
 
 // ==========================================
 // 🛑 GLOBAL ERROR HANDLER
