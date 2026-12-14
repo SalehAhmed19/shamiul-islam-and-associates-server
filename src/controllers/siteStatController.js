@@ -18,7 +18,7 @@ const { createDedupe, visitorKey } = require("../utils/visitorDedupe");
 //                                     (in-memory dedupe, see
 //                                     utils/visitorDedupe).
 //
-// FRONTEND CHANGE NEEDED (TotalVisitors.tsx + dashboardV2/Dashboard.tsx):
+// FRONTEND CHANGE NEEDED (TotalVisitors.tsx + dashboard/Dashboard.tsx):
 // stop sending GET ?increment=...; instead, once per browser
 // (localStorage "hasVisitedSite" flag, as today) call
 // POST /api/stats/visitors/view and display its totalVisitors; otherwise
